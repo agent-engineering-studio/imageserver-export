@@ -4,7 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
+
+### Removed
+
+- The MCP server: `imageserver_export.mcp_server`, the `imageserver-mcp`
+  command and the `mcp` extra. Its tools are now plain Python (below), for a
+  tool server that lives outside this library to call.
+
+### Added
+
+- `Explorer(client=None, *, output=None, summary_max_px=4_000_000,
+  export_max_px=25_000_000)` in `imageserver_export.explore`, with
+  `list_layers()`, `describe_layer()`, `attribute_table()`, `sample_point()`,
+  `area_summary()` and `export_area()`: each answer one call, as plain data;
+  areas capped in pixels; only `export_area` writes, into `output`.
+- `ANSWER_RULES`: the rules for whoever words answers from these data.
+- `service_url()`, `label_of()`, `value_labels()`, `read_area()`,
+  `summarize()`, `check_bbox()`, `check_range()`, `check_pixels()`,
+  `check_name()`.
 
 ### Changed
 
