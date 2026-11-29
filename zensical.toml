@@ -16,6 +16,7 @@ nav = [
     { "Service descriptions" = "api/service.md" },
     { "Mosaic writer" = "api/mosaic.md" },
     { "Coarse cells" = "api/aggregate.md" },
+    { "Answers about a layer" = "api/explore.md" },
     { "Errors" = "api/errors.md" },
   ] },
   { "Changelog" = "changelog.md" },

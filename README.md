@@ -43,7 +43,7 @@ Three dependencies: `httpx`, `numpy`, `rasterio`.
 - [How it works](#how-it-works)
 - [Why nearest neighbour](#why-nearest-neighbour)
 - [Recipes](#recipes)
-- [For AI agents: the MCP server](#for-ai-agents-the-mcp-server)
+- [Answers about a layer, for assistants](#answers-about-a-layer-for-assistants)
 - [The traps we already fell into](#the-traps-we-already-fell-into)
 - [API at a glance](#api-at-a-glance)
 - [Data licence and credits](#data-licence-and-credits)
@@ -311,42 +311,41 @@ async def send(method: str, url: str, **kw) -> httpx.Response:
 server = ImageServer(url, send=send)  # every request goes through `send`
 ```
 
-## For AI agents: the MCP server
+## Answers about a layer, for assistants
 
-```bash
-pip install "imageserver-export[mcp]"
-claude mcp add imageserver -- imageserver-mcp     # Claude Code
+`Explorer` asks the questions an assistant, a notebook or a tool server asks
+of a layer, and each answer is one call returning plain, JSON-ready data:
+
+```python
+from pathlib import Path
+from imageserver_export import ANSWER_RULES, Explorer
+
+async with Explorer(output=Path("exports")) as explore:
+    await explore.describe_layer("HRL_ImperviousnessDensity_2018")
+    await explore.sample_point("HRL_ImperviousnessDensity_2018", lon=9.19, lat=45.46)
+    await explore.area_summary(
+        "HRL_ImperviousnessDensity_2018", [9.0, 45.4, 9.2, 45.5], valid_range=[0, 100]
+    )
 ```
 
-Or in Claude Desktop's `claude_desktop_config.json`:
-
-```json
-{ "mcpServers": { "imageserver": { "command": "imageserver-mcp" } } }
-```
-
-Then ask *"how much of the ground is sealed around Milan, and what is the
-value at the Duomo?"*. The agent gets six tools:
-
-| Tool | What it answers |
+| Method | What it answers |
 |---|---|
-| `list_layers` | the layers of a folder (by default the EEA's 26 Copernicus Land layers) |
-| `describe_layer` | pixel type, native resolution, CRS, extent, and what each value means |
-| `attribute_table` | the raster attribute table, up to `limit` rows |
-| `sample_point` | the value at a longitude/latitude, with its label |
-| `area_summary` | mean, min, max, valid share and class counts (with labels) of a box |
-| `export_area` | writes a box as a GeoTIFF into the output folder (the only tool that writes) |
+| `list_layers()` | the layers of a folder (by default the EEA's 26 Copernicus Land layers) |
+| `describe_layer(service)` | pixel type, native resolution, CRS, extent, and what each value means |
+| `attribute_table(service, limit=200)` | the raster attribute table, up to `limit` rows |
+| `sample_point(service, lon, lat, res=None)` | the value at a longitude/latitude, with its label |
+| `area_summary(service, bbox, res=100, valid_range=None, nodata=255)` | mean, min, max, valid share and class counts (with labels) of a box |
+| `export_area(service, bbox, res, name, ...)` | writes a box as a GeoTIFF into the output folder (the only method that writes) |
 
 A `service` is an EEA layer name or the URL of any ImageServer. **Every
-number comes from the library, not from the model**: the agent finds the
-data and explains it, the same rule as in Limen. Areas are capped
-(4 million pixels for a summary, 25 million for an export) and a refusal
-says which resolution would fit, so a single call cannot ask a server for a
-continent at 10 m.
-
-Over HTTP: `imageserver-mcp --transport streamable-http --port 8768` serves
-`/mcp`, and `/health` for container healthchecks. Every option also reads
-an environment variable (`IMAGESERVER_MCP_TRANSPORT`, `_HOST`, `_PORT`,
-`_ALLOWED_HOSTS`, `_OUTPUT`).
+number comes from the library, not from the model**: the assistant finds the
+data and explains it, the same rule as in Limen. `ANSWER_RULES` is that rule,
+written for whoever words the answers: pass it as the system prompt or the
+server instructions. Areas are capped (4 million pixels for a summary,
+25 million for an export) and a refusal says which resolution would fit, so a
+single call cannot ask a server for a continent at 10 m. Bad arguments raise
+`ValueError`; the pieces (`summarize`, `read_area`, `value_labels`,
+`check_bbox`, ...) are public too.
 
 Tried live: the Duomo of Milan is `100% imperviousness value`; the box of
 Milan and its belt at 100 m is 27.9 % sealed on average, 59 % of it not
@@ -382,6 +381,7 @@ sealed at all.
 | `Mosaic(path, grid, ...)` | the atomic GeoTIFF writer |
 | `aggregate(path, factor, valid_range=None)` | `Aggregate(grid, mean, valid_fraction)`: coarse cells |
 | `eea(name)`, `EEA_URL`, `EEA_FOLDER` | the European Environment Agency's server |
+| `Explorer(client=None, *, output=None)` | plain-data answers about a layer; `ANSWER_RULES` |
 
 Full reference: [agentengineering.it/imageserver-export](https://agentengineering.it/imageserver-export/).
 
