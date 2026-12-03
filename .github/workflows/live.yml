@@ -1,0 +1,97 @@
+# The contract with the EEA server, checked every week against the live
+# service (tests/live, marked `live`, excluded from the normal suite). On a
+# failure, Claude reads the pytest output and the diff of the recorded
+# `?f=json` descriptions, and opens or updates ONE issue with a diagnosis and
+# a proposed fix. It writes words: it never changes code or thresholds.
+# Needs the ANTHROPIC_API_KEY repository secret for the triage job.
+name: live
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.pytest.outputs.failed }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - id: pytest
+        name: Live contract tests
+        env:
+          LIVE_RECORD_DIR: live-record
+        run: |
+          set +e
+          uv run pytest -m live tests/live -rA --no-header 2>&1 | tee live.log
+          status=${PIPESTATUS[0]}
+          if [ -d tests/live/recorded ] && [ -d live-record ]; then
+            diff -ru tests/live/recorded live-record > live-record.diff
+          else
+            echo "no recording committed yet: nothing to diff" > live-record.diff
+          fi
+          echo "failed=$([ "$status" -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live
+          path: |
+            live.log
+            live-record.diff
+            live-record/
+
+  triage:
+    needs: contract
+    if: failure() && needs.contract.outputs.failed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: live
+          path: live
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --allowedTools "Read,Glob,Grep,Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh label create:*)"
+          prompt: |
+            The weekly live contract test of this library against the EEA
+            ImageServer failed (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+            Read live/live.log (the pytest output) and live/live-record.diff
+            (the diff between the committed `?f=json` recordings and today's),
+            then the code they point to under src/ and tests/live/.
+
+            Write a diagnosis: which check failed, what changed on the server
+            (a renamed layer, a new error format, a different maxImageHeight,
+            a changed attribute table, an outage page instead of JSON...),
+            whether it is the server being down or a lasting change, and a
+            proposed fix (code or README), with file and line.
+
+            Then keep exactly ONE issue for it: run
+            `gh issue list --label live-contract --state open`. If one is open,
+            add your diagnosis as a comment on it. Otherwise create the label
+            if missing (`gh label create live-contract --color D93F0B
+            --description "The weekly live test against the EEA server"`, ignore
+            an "already exists" error) and open one issue titled
+            "Live contract test failing against the EEA server" with that label.
+
+            You write words only: never edit files, never push, never change a
+            test threshold. The server is known not to be perfectly
+            deterministic (#5): a 2-pixel difference is not a contract change.
