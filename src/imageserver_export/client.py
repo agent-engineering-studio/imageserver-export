@@ -19,18 +19,20 @@ import hashlib
 import json
 import math
 import shutil
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from limen_common import atomic_write
 from limen_common.http import RetryPolicy, send
 
+from imageserver_export.adaptive import BUSY_STATUS, Aimd, Event, Gate, auto_tile_px
 from imageserver_export.errors import ImageServerError
 from imageserver_export.grid import Grid
 from imageserver_export.mosaic import Mosaic, read_bands, valid_pixels
@@ -45,6 +47,18 @@ from imageserver_export.service import (
 from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, plan, split
 
 Send = Callable[..., Awaitable[httpx.Response]]
+
+
+@dataclass(frozen=True)
+class _Watched(RetryPolicy):
+    """The shared retry policy, telling ``watch`` about every busy answer it sees."""
+
+    watch: Callable[[int], None] | None = None
+
+    def should_retry(self, response: httpx.Response) -> bool:
+        if self.watch is not None and response.status_code in BUSY_STATUS:
+            self.watch(response.status_code)
+        return RetryPolicy.should_retry(self, response)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +95,7 @@ class ImageServer:
         backoff_s: float = 2.0,
         timeout_s: float = 180.0,
         sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.url = url.rstrip("/")
         self._own = client is None and send is None
@@ -91,6 +106,7 @@ class ImageServer:
         self._policy = RetryPolicy(retries=retries, backoff_s=backoff_s)
         self._timeout_s = timeout_s
         self._sleep = sleep
+        self._clock = clock
 
     async def __aenter__(self) -> ImageServer:
         return self
@@ -128,9 +144,10 @@ class ImageServer:
         dtype: str = "uint8",
         nodata: float | None = 255,
         valid_range: tuple[float, float] | None = None,
-        tile_px: int = DEFAULT_TILE_PX,
-        concurrency: int = 3,
+        tile_px: int | Literal["auto"] = DEFAULT_TILE_PX,
+        concurrency: int | Literal["auto"] = 3,
         on_tile: Callable[[int, int], None] | None = None,
+        on_event: Callable[[Event], None] | None = None,
         tags: Mapping[str, str] | None = None,
         skip_empty: bool = False,
         skip_px: int | None = None,
@@ -180,6 +197,14 @@ class ImageServer:
         written) is the band valid pixels are counted on, and the one
         ``skip_empty`` judges; ``None`` counts a pixel only when every band
         holds data there.
+
+        ``tile_px="auto"`` asks the service for the largest image it allows
+        and uses it, capped at :data:`~imageserver_export.adaptive.AUTO_TILE_CAP`;
+        ``concurrency="auto"`` starts at 2 requests in flight and adapts
+        (:class:`~imageserver_export.adaptive.Aimd`): one more after a window
+        at a stable speed, half as many on a 429/503 or a request over twice
+        the best time per pixel. Each decision goes to ``on_event`` as an
+        :class:`~imageserver_export.adaptive.Event`.
         """
         count = len(band_ids) if band_ids is not None else (bands or 1)
         if bands is not None and band_ids is not None and bands != len(band_ids):
@@ -198,8 +223,34 @@ class ImageServer:
         if valid_range is not None:
             provenance["valid_range"] = f"{valid_range[0]:g},{valid_range[1]:g}"
         provenance.update(tags or {})
+
+        def tell(kind: Literal["tile_px", "concurrency"], value: int, reason: str) -> None:
+            if on_event is not None:
+                on_event(Event(kind, value, reason))
+
+        if tile_px == "auto":
+            info = await self.info()
+            tile_px = auto_tile_px(info)
+            tell(
+                "tile_px",
+                tile_px,
+                f"the service allows {info.max_width}x{info.max_height} px per request",
+            )
+        aimd = Aimd() if concurrency == "auto" else None
+        gate = Gate(aimd.limit if aimd is not None else int(concurrency))
+        if aimd is not None:
+            tell("concurrency", aimd.limit, "the starting point of the adaptive loop")
+
+        def adapt(reason: str | None) -> None:
+            if reason is not None and aimd is not None:
+                gate.limit = aimd.limit  # applied as soon as a request leaves the gate
+                tell("concurrency", aimd.limit, reason)
+
+        def busy(status: int) -> None:
+            if aimd is not None:
+                adapt(aimd.busy(status))
+
         tiles = plan(grid, tile_px=tile_px)
-        gate = asyncio.Semaphore(concurrency)
         cache = dest.with_name(f"{dest.name}.tiles") if resume else None
         reused = 0
 
@@ -216,9 +267,17 @@ class ImageServer:
 
         async def fetch(params: dict[str, str]) -> bytes:
             async with gate:
+                start = self._clock()
                 response = await self._send(
-                    "GET", f"{self.url}/exportImage", params=params, timeout=self._timeout_s
+                    "GET",
+                    f"{self.url}/exportImage",
+                    params=params,
+                    timeout=self._timeout_s,
+                    watch=busy if aimd is not None else None,
                 )
+                if aimd is not None and response.status_code == 200:
+                    w, h = (int(v) for v in params["size"].split(","))
+                    adapt(aimd.success(self._clock() - start, w * h))
             ctype = response.headers.get("content-type", "")
             return check_image(response.status_code, ctype, response.content)
 
@@ -330,14 +389,25 @@ class ImageServer:
             ] = stack
         return out
 
-    async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        watch: Callable[[int], None] | None = None,
+        **kwargs: Any,
+    ) -> httpx.Response:
         if self._send_hook is not None:
-            return await self._send_hook(method, url, **kwargs)
+            response = await self._send_hook(method, url, **kwargs)
+            if watch is not None and response.status_code in BUSY_STATUS:
+                watch(response.status_code)
+            return response
         assert self._client is not None
-        response = await send(
-            self._client, method, url, policy=self._policy, sleep=self._sleep, **kwargs
-        )
-        if self._policy.should_retry(response):
+        policy = self._policy
+        if watch is not None:
+            policy = _Watched(policy.retries, policy.backoff_s, watch=watch)
+        response = await send(self._client, method, url, policy=policy, sleep=self._sleep, **kwargs)
+        if policy.should_retry(response):
             response.raise_for_status()  # still busy after the last try
         return response
 
