@@ -267,13 +267,13 @@ async def test_resume_reuses_the_tiles_of_a_failed_run(tmp_path: Path) -> None:
         with pytest.raises(ImageServerError, match="busy"):
             await s.export(GRID, dest, tile_px=3, concurrency=1, resume=True)
     assert not dest.exists() and cache.is_dir()
-    assert list(cache.glob("*.tif"))
+    kept = len(list(cache.glob("*.tif")))
+    assert kept >= 1
 
     server.requests.clear()
     async with _server(server) as s:
         result = await s.export(GRID, dest, tile_px=3, concurrency=1, resume=True)
-    # A tile already being written when the run failed is still kept whole.
-    assert result.reused >= 1 and result.reused + len(server.requests) == 6
+    assert result.reused == kept and len(server.requests) == 6 - kept
     assert not list(tmp_path.glob("**/*.part"))
     assert dest.exists() and not cache.exists()
     with rasterio.open(dest) as r:

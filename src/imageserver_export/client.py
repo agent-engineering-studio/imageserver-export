@@ -210,7 +210,13 @@ class ImageServer:
                 reused += 1
                 return tile, await asyncio.to_thread(path.read_bytes)
             image = await fetch(params)
-            await asyncio.to_thread(atomic_write, path, image)
+            # A tile fetched is kept whole even if the export is cancelled meanwhile.
+            write = asyncio.ensure_future(asyncio.to_thread(atomic_write, path, image))
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                await write
+                raise
             return tile, image
 
         empty: list[Tile] = []
@@ -247,6 +253,8 @@ class ImageServer:
             except BaseException:
                 for p in pending:
                     p.cancel()
+                # Settle every request before the error surfaces: no write left running.
+                await asyncio.gather(*pending, return_exceptions=True)
                 raise
         if cache is not None:
             shutil.rmtree(cache, ignore_errors=True)
