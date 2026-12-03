@@ -152,6 +152,7 @@ class ImageServer:
         skip_empty: bool = False,
         skip_px: int | None = None,
         resume: bool = False,
+        cog: bool = False,
         bands: int | None = None,
         band_ids: Sequence[int] | None = None,
         valid_band: int | None = 1,
@@ -197,6 +198,9 @@ class ImageServer:
         written) is the band valid pixels are counted on, and the one
         ``skip_empty`` judges; ``None`` counts a pixel only when every band
         holds data there.
+
+        ``cog`` writes a Cloud-Optimized GeoTIFF, with overviews built by
+        nearest neighbour, still whole or not at all (:class:`Mosaic`).
 
         ``tile_px="auto"`` asks the service for the largest image it allows
         and uses it, capped at :data:`~imageserver_export.adaptive.AUTO_TILE_CAP`;
@@ -331,6 +335,7 @@ class ImageServer:
             tags=provenance,
             count=count,
             valid_band=valid_band,
+            cog=cog,
         ) as mosaic:
             for done, tile in enumerate(empty, 1):
                 await asyncio.to_thread(mosaic.fill, tile)

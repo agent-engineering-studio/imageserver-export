@@ -28,7 +28,14 @@ from imageserver_export.explore import (
     value_labels,
 )
 from imageserver_export.grid import Bounds, Grid
-from imageserver_export.mosaic import Mosaic, read_band, read_bands, valid_mask, valid_pixels
+from imageserver_export.mosaic import (
+    Mosaic,
+    read_band,
+    read_bands,
+    to_cog,
+    valid_mask,
+    valid_pixels,
+)
 from imageserver_export.request import Interpolation, check_image, export_params
 from imageserver_export.service import (
     EEA_FOLDER,
@@ -90,6 +97,7 @@ __all__ = [
     "service_url",
     "split",
     "summarize",
+    "to_cog",
     "valid_mask",
     "valid_pixels",
     "value_labels",
