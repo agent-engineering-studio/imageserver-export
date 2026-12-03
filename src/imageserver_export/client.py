@@ -42,7 +42,7 @@ from imageserver_export.service import (
     parse_info,
     parse_services,
 )
-from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, occupied, plan
+from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, plan, split
 
 Send = Callable[..., Awaitable[httpx.Response]]
 
@@ -133,6 +133,7 @@ class ImageServer:
         on_tile: Callable[[int, int], None] | None = None,
         tags: Mapping[str, str] | None = None,
         skip_empty: bool = False,
+        skip_px: int | None = None,
         resume: bool = False,
         bands: int | None = None,
         band_ids: Sequence[int] | None = None,
@@ -159,6 +160,13 @@ class ImageServer:
         most requests; but a feature smaller than an overview pixel and
         surrounded by no data (a rock off the coast) can be missed, which is
         why it is off by default.
+
+        ``skip_px`` makes that decision on sub-tiles of ``skip_px`` instead of
+        on whole request tiles, and merges the non-empty ones back into
+        requests as large as ``tile_px``: the request size and the skip
+        granularity become two knobs. A national box at 100 m whose every
+        2048 px tile touches some land still skips its open sea with
+        ``skip_px=256``. The overview is then ``skip_px // 64`` times coarser.
 
         ``resume`` keeps every checked tile in ``<dest>.tiles/``, named after
         its request: a run that fails keeps them, and the next run with the
@@ -236,7 +244,10 @@ class ImageServer:
 
         empty: list[Tile] = []
         if skip_empty:
-            factor = max(1, tile_px // 64)
+            step = tile_px if skip_px is None else skip_px
+            if not 1 <= step <= tile_px:
+                raise ValueError("skip_px must be between 1 and tile_px")
+            factor = max(1, step // 64)
             overview = Grid(
                 crs=grid.crs,
                 left=grid.left,
@@ -249,8 +260,7 @@ class ImageServer:
             mask = valid_pixels(
                 stack, valid_band=valid_band, valid_range=valid_range, nodata=nodata
             )
-            empty = [t for t in tiles if not occupied(t, mask, factor)]
-            tiles = [t for t in tiles if occupied(t, mask, factor)]
+            tiles, empty = split(grid, mask, factor, tile_px=tile_px, skip_px=step)
         total = len(tiles) + len(empty)
 
         with Mosaic(
