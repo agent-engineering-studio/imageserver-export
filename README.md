@@ -247,6 +247,11 @@ of 42 tiles skipped), so `skip_px=256` decides on 256 px sub-tiles instead
 and merges the ones with data back into requests as large as `tile_px`: the
 request size and the skip granularity are two knobs.
 
+`tile_px="auto"` asks the service for the largest image it allows (capped
+at 4096 px) and `concurrency="auto"` adapts the requests in flight: one more
+after a window at a stable speed, half as many on a 429/503 or when a
+request gets twice as slow per pixel. `on_event` tells you each decision.
+
 `resume` keeps every tile that arrived in `italy.tif.tiles/`: if the export
 fails half way, running it again only asks for the missing ones.
 

@@ -12,6 +12,7 @@ nav = [
   { "API reference" = [
     { "Client" = "api/client.md" },
     { "Grid and tiles" = "api/grid.md" },
+    { "Adaptive tile size and concurrency" = "api/adaptive.md" },
     { "Requests (pure functions)" = "api/request.md" },
     { "Service descriptions" = "api/service.md" },
     { "Mosaic writer" = "api/mosaic.md" },

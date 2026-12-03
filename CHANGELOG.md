@@ -26,6 +26,14 @@ All notable changes to this project are documented here. The format follows
   `tile_px`; the overview is `skip_px // 64` times coarser. On Italy at 100 m
   with `tile_px=2048` the per-tile decision skipped 0 of 42 tiles. Pixels
   are identical to a full export. `merge()` and `split()`, pure. ([#6])
+- `export(..., tile_px="auto")`: the largest image the service allows
+  (`maxImageWidth`/`maxImageHeight`), capped at `AUTO_TILE_CAP` = 4096 px.
+  `export(..., concurrency="auto")`: an AIMD loop (`Aimd`) from 2 to 8
+  requests in flight, one more after a window at a stable speed per pixel,
+  halved on a 429/503 (also those retried) or a request over twice the best
+  time per pixel. Each decision goes to the new `on_event(Event(kind, value,
+  reason))`. `Gate`, `auto_tile_px()`; `ImageServer(..., clock=time.monotonic)`
+  times the requests. Both opt-in. ([#7])
 
 ### Changed
 
@@ -42,6 +50,7 @@ All notable changes to this project are documented here. The format follows
   `(min_lon, min_lat, max_lon, max_lat)`).
 
 [#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
+[#7]: https://github.com/agent-engineering-studio/imageserver-export/issues/7
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
 
