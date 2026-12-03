@@ -21,6 +21,11 @@ All notable changes to this project are documented here. The format follows
   judged on; `None` counts a pixel only when every band holds data.
   `Mosaic(..., count=1, valid_band=1)`, `read_bands()`, `valid_pixels()`,
   `export_params(..., band_ids=None)`. ([#10])
+- `export(..., skip_empty=True, skip_px=256)`: decide emptiness on sub-tiles
+  of `skip_px` and merge the non-empty ones back into requests as large as
+  `tile_px`; the overview is `skip_px // 64` times coarser. On Italy at 100 m
+  with `tile_px=2048` the per-tile decision skipped 0 of 42 tiles. Pixels
+  are identical to a full export. `merge()` and `split()`, pure. ([#6])
 
 ### Changed
 
@@ -36,6 +41,7 @@ All notable changes to this project are documented here. The format follows
 - `check_bbox()` returns a `limen_common.BBox` (still the tuple
   `(min_lon, min_lat, max_lon, max_lat)`).
 
+[#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
 

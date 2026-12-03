@@ -39,7 +39,7 @@ from imageserver_export.service import (
     parse_info,
     parse_services,
 )
-from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, occupied, plan
+from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, merge, occupied, plan, split
 
 __version__ = version("imageserver-export")
 
@@ -72,6 +72,7 @@ __all__ = [
     "export_params",
     "label_of",
     "list_services",
+    "merge",
     "occupied",
     "parse_attribute_table",
     "parse_info",
@@ -81,6 +82,7 @@ __all__ = [
     "read_band",
     "read_bands",
     "service_url",
+    "split",
     "summarize",
     "valid_mask",
     "valid_pixels",

@@ -231,7 +231,7 @@ async with ImageServer(eea("HRL_TreeCoverDensity_2018")) as server:
 grid = Grid.from_lonlat((6.6, 35.5, 18.6, 47.1), res=100)  # Italy
 async with ImageServer(eea("HRL_ImperviousnessDensity_2018")) as server:
     result = await server.export(
-        grid, Path("italy.tif"), valid_range=(0, 100), skip_empty=True, resume=True
+        grid, Path("italy.tif"), valid_range=(0, 100), skip_empty=True, skip_px=256, resume=True
     )
 print(result.skipped, "of", result.tiles, "tiles were only sea")
 ```
@@ -241,6 +241,11 @@ tile size, and sends no request for a tile with no data on it or next to it:
 those are filled with "no data". Around Lampedusa it skipped 6 tiles out of
 9, with the same pixels as the full export. A feature smaller than one
 overview pixel and surrounded by sea can be missed, so it is off by default.
+
+At national scale every 2048 px tile touches some land (Italy at 100 m: 0
+of 42 tiles skipped), so `skip_px=256` decides on 256 px sub-tiles instead
+and merges the ones with data back into requests as large as `tile_px`: the
+request size and the skip granularity are two knobs.
 
 `resume` keeps every tile that arrived in `italy.tif.tiles/`: if the export
 fails half way, running it again only asks for the missing ones.
