@@ -51,6 +51,8 @@ All notable changes to this project are documented here. The format follows
   workflow runs it weekly and on demand, records every `?f=json`, and on a
   failure lets Claude open or update one `live-contract` issue with a
   diagnosis (words only; it needs the `ANTHROPIC_API_KEY` secret). ([#4])
+- `CLAUDE.md` (the invariants) and three Claude Code skills in
+  `.claude/skills/`: `add-layer`, `redraw-docs-images`, `release`. ([#11])
 
 ### Changed
 
@@ -65,6 +67,7 @@ All notable changes to this project are documented here. The format follows
   rename): a tile already being written when a run fails is kept whole.
 - `check_bbox()` returns a `limen_common.BBox` (still the tuple
   `(min_lon, min_lat, max_lon, max_lat)`).
+- The coverage gate is 100 % (`fail_under`), as `make check` already promised. ([#11])
 
 [#4]: https://github.com/agent-engineering-studio/imageserver-export/issues/4
 [#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
@@ -72,6 +75,7 @@ All notable changes to this project are documented here. The format follows
 [#8]: https://github.com/agent-engineering-studio/imageserver-export/issues/8
 [#9]: https://github.com/agent-engineering-studio/imageserver-export/issues/9
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
+[#11]: https://github.com/agent-engineering-studio/imageserver-export/issues/11
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
 
 ## [0.3.0] - 2026-11-29
