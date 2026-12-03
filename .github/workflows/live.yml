@@ -4,11 +4,17 @@
 # `?f=json` descriptions, and opens or updates ONE issue with a diagnosis and
 # a proposed fix. It writes words: it never changes code or thresholds.
 # Needs the ANTHROPIC_API_KEY repository secret for the triage job.
+#
+# When the server answers again, the issues waiting for it hear so once
+# (label `waits-for-eea`, .github/scripts/eea-back.sh): from the weekly run
+# when it passes, and from a daily probe of one `?f=json` in between. A
+# passing weekly run also closes the open `live-contract` issue.
 name: live
 
 on:
   schedule:
-    - cron: "17 5 * * 1"  # Mondays, 05:17 UTC
+    - cron: "17 5 * * 1"  # Mondays, 05:17 UTC: the contract
+    - cron: "43 6 * * *"  # every day, 06:43 UTC: is the server up?
   workflow_dispatch:
 
 permissions:
@@ -16,6 +22,7 @@ permissions:
 
 jobs:
   contract:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 5 * * 1'
     runs-on: ubuntu-latest
     outputs:
       failed: ${{ steps.pytest.outputs.failed }}
@@ -50,6 +57,50 @@ jobs:
             live.log
             live-record.diff
             live-record/
+
+  recovered:
+    needs: contract
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Close the open live-contract issue
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for n in $(gh issue list --label live-contract --state open --json number -q '.[].number'); do
+            gh issue close "$n" --comment "The live contract passes again: $run"
+          done
+      - run: .github/scripts/eea-back.sh
+
+  probe:
+    if: github.event.schedule == '43 6 * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: up
+        name: One service description
+        # Up only with a 200 that is the description: an outage page comes as
+        # HTML, sometimes with a 200 (on 2026-12-03 with a 503).
+        run: |
+          url="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_ImperviousnessDensity_2018/ImageServer?f=json"
+          if curl -sf -m 60 "$url" | jq -e 'type == "object" and (has("error") | not)' > /dev/null; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "up=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::the EEA server does not answer with JSON yet"
+          fi
+      - if: steps.up.outputs.up == 'true'
+        run: .github/scripts/eea-back.sh
 
   triage:
     needs: contract

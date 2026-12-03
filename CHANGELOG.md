@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The `live` workflow says when the EEA server is back. A daily probe asks
+  for one service description (`?f=json`); a 200 that is JSON counts as up,
+  an outage page does not. When the server is up, every open issue labelled
+  `waits-for-eea` gets one comment with the scripts it needs, and the label
+  is removed (`.github/scripts/eea-back.sh`). A passing weekly contract run
+  does the same and closes the open `live-contract` issue.
+- `tests/live/repeat_window.py` (#5) and `tests/live/record_layers.py` (#3):
+  the scripts those issues need once the server answers.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
