@@ -265,6 +265,18 @@ one strip of cells at a time.
 ```python
 # Snap to an existing 1 km grid in UTM 32N.
 grid = Grid.snap((500_000, 4_500_000, 560_000, 4_560_000), res=1000, crs=32632)
+
+# A box in one CRS, the raster in another: edges densified, then snapped outward.
+grid = Grid.from_bounds((500_000, 4_500_000, 560_000, 4_560_000), 32632, res=100, crs=3035)
+```
+
+### Several bands
+
+```python
+info = await server.info()  # info.band_count == 4
+await server.export(grid, Path("all.tif"), bands=info.band_count)  # every band
+await server.export(grid, Path("rgb.tif"), band_ids=[2, 1, 0])  # a subset, in that order
+# valid_px counts on band 1 by default; valid_band=None: valid on every band
 ```
 
 ### Label the classes
@@ -375,9 +387,9 @@ sealed at all.
 | `ImageServer(url, client=None, *, send=None, retries=3)` | the async client |
 | `await server.info()` | `ServiceInfo`: pixel type, size, extent, largest image, CRS |
 | `await server.attribute_table()` | the raster attribute table, as dicts |
-| `await server.export(grid, dest, ..., skip_empty=False, resume=False, tags=None)` | `Export(path, tiles, width, height, valid_px, skipped, reused)` |
+| `await server.export(grid, dest, ..., skip_empty=False, resume=False, tags=None, bands=None, band_ids=None)` | `Export(path, tiles, width, height, valid_px, skipped, reused)` |
 | `await list_services(folder_url)` | the ImageServer names of a folder |
-| `Grid.from_lonlat(box, res, crs=3035)`, `Grid.snap(bounds, res, crs)` | the target grid |
+| `Grid.from_lonlat(box, res, crs=3035)`, `Grid.from_bounds(bounds, src_crs, res, crs=3035)`, `Grid.snap(bounds, res, crs)` | the target grid |
 | `plan(grid, tile_px=2048)`, `Tile.bounds(grid)` | the tiles |
 | `export_params(...)`, `check_image(...)` | one request, pure |
 | `Mosaic(path, grid, ...)` | the atomic GeoTIFF writer |
@@ -404,8 +416,7 @@ uv run --group docs python docs/make_images.py  # redraw the README images from 
 uv run --group docs zensical serve           # the documentation site, locally
 ```
 
-Ideas: a command-line `imageserver-export` entry point; a `bbox` given in
-any CRS; multi-band exports.
+Ideas: a command-line `imageserver-export` entry point.
 
 ## License
 

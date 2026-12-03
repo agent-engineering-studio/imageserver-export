@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from imageserver_export.errors import ImageServerError
@@ -25,9 +26,14 @@ def export_params(
     crs: int,
     pixel_type: str = "U8",
     interpolation: Interpolation = "RSP_NearestNeighbor",
+    band_ids: Sequence[int] | None = None,
 ) -> dict[str, str]:
-    """The query string of ``GET <service>/exportImage`` for one tile, as a GeoTIFF."""
-    return {
+    """The query string of ``GET <service>/exportImage`` for one tile, as a GeoTIFF.
+
+    ``band_ids`` (0-based, in the order wanted) asks a multi-band service for
+    a subset of its bands; without it the service returns all of them.
+    """
+    params = {
         "bbox": ",".join(f"{v:.6f}" for v in bounds),
         "bboxSR": str(crs),
         "imageSR": str(crs),
@@ -37,6 +43,11 @@ def export_params(
         "interpolation": interpolation,
         "f": "image",
     }
+    if band_ids is not None:
+        if not band_ids or min(band_ids) < 0:
+            raise ValueError("band_ids are 0-based band indexes, at least one")
+        params["bandIds"] = ",".join(str(int(b)) for b in band_ids)
+    return params
 
 
 def check_image(status_code: int, content_type: str, body: bytes) -> bytes:
