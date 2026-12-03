@@ -25,7 +25,9 @@ async with ImageServer(eea("HRL_ImperviousnessDensity_2018")) as server:
     await server.export(Grid.from_lonlat((8.95, 45.33, 9.45, 45.62), res=100), Path("milan.tif"))
 ```
 
-Three dependencies: `httpx`, `numpy`, `rasterio`.
+Four dependencies: `httpx`, `numpy`, `rasterio` and
+[`limen-common`](https://github.com/agent-engineering-studio/limen-common)
+(the retry policy and the box shared by the Limen libraries).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/agent-engineering-studio/imageserver-export/main/docs/images/map-milan.png" alt="Map of Milan and its belt: the share of sealed soil in each 100 m pixel, from bare fields in light beige to the fully sealed centre in dark brown" width="85%">

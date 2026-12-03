@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `edition(service)`: the year in a service's name (`"2018"`), `None` when it
+  has none. Every export records it as the `edition` GeoTIFF tag;
+  `Explorer.describe_layer()` and `Explorer.export_area()` return it. ([#16])
+
+### Changed
+
+- The library depends on [limen-common](https://github.com/agent-engineering-studio/limen-common)
+  (`limen-common[http]>=0.1.1`), the building blocks shared by the Limen
+  libraries. ([#16])
+- `ImageServer` retries with `limen_common.http.send`: the same statuses as
+  before (429, 500, 502, 503, 504) and transport errors, still
+  `httpx.HTTPStatusError` when the service is busy after the last try; but a
+  `Retry-After` in seconds is now honoured and no wait is longer than 30 s.
+- `resume` writes its tiles with `limen_common.atomic_write` (`.part`, fsync,
+  rename): a tile already being written when a run fails is kept whole.
+- `check_bbox()` returns a `limen_common.BBox` (still the tuple
+  `(min_lon, min_lat, max_lon, max_lat)`).
+
+[#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
+
 ## [0.3.0] - 2026-11-29
 
 ### Removed

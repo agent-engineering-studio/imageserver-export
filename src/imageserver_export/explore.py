@@ -39,11 +39,12 @@ from typing import Any
 import httpx
 import numpy as np
 import numpy.typing as npt
+from limen_common import BBox
 
 from imageserver_export.client import ImageServer, list_services
-from imageserver_export.grid import Bounds, Grid
+from imageserver_export.grid import Grid
 from imageserver_export.mosaic import valid_mask
-from imageserver_export.service import EEA_FOLDER, EEA_URL, eea
+from imageserver_export.service import EEA_FOLDER, EEA_URL, edition, eea
 
 ANSWER_RULES: str = """\
 Rasters from ArcGIS ImageServers. By default, the European Environment
@@ -115,8 +116,11 @@ def label_of(row: Mapping[str, Any]) -> str | None:
     )
 
 
-def check_bbox(bbox: Sequence[float]) -> Bounds:
-    """``bbox`` as ``(min_lon, min_lat, max_lon, max_lat)`` in degrees, checked.
+def check_bbox(bbox: Sequence[float]) -> BBox:
+    """``bbox`` as a :class:`limen_common.BBox` (west, south, east, north), checked.
+
+    The box shared by every Limen library; it is still a tuple
+    ``(min_lon, min_lat, max_lon, max_lat)``, so callers that unpack it keep working.
 
     Raises:
         ValueError: not four numbers, or not a box in degrees.
@@ -126,7 +130,7 @@ def check_bbox(bbox: Sequence[float]) -> Bounds:
     x0, y0, x1, y1 = (float(v) for v in bbox)
     if not (-180 <= x0 < x1 <= 180 and -90 <= y0 < y1 <= 90):
         raise ValueError(f"bbox is [min_lon, min_lat, max_lon, max_lat] in degrees: {list(bbox)}")
-    return (x0, y0, x1, y1)
+    return BBox.of(x0, y0, x1, y1)
 
 
 def check_range(valid_range: Sequence[float] | None) -> tuple[float, float] | None:
@@ -299,10 +303,13 @@ class Explorer:
         return [n.rsplit("/", 1)[-1] for n in names]
 
     async def describe_layer(self, service: str) -> dict[str, Any]:
-        """What a layer is: pixel type, native resolution, CRS, extent, URL and value labels."""
+        """What a layer is: pixel type, native resolution, CRS, extent, URL, edition, labels.
+
+        ``edition`` is the year in the layer's name (``"2018"``), ``None`` when it has none.
+        """
         server = self.open(service)
         info = await server.info()
-        found = asdict(info) | {"url": server.url}
+        found = asdict(info) | {"url": server.url, "edition": edition(server.url)}
         found["value_labels"] = {str(k): v for k, v in (await self.labels(server)).items()}
         return found
 
@@ -382,7 +389,8 @@ class Explorer:
         """Write a box of a layer as a GeoTIFF ``<name>.tif`` in the output folder.
 
         LAEA Europe (EPSG:3035), nearest neighbour, written whole or not at
-        all. Returns ``{path, width, height, tiles, skipped, valid_fraction, crs}``.
+        all. Returns ``{path, width, height, tiles, skipped, valid_fraction, crs,
+        edition}``; ``edition`` is the year in the layer's name, ``None`` without one.
         """
         check_name(name)
         server = self.open(service)
@@ -406,4 +414,5 @@ class Explorer:
             "skipped": result.skipped,
             "valid_fraction": round(result.valid_fraction, 4),
             "crs": grid.crs,
+            "edition": edition(server.url),
         }

@@ -9,6 +9,7 @@ thematic layer to their meaning; ``GET <folder>?f=json`` lists the services.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,6 +25,22 @@ EEA_FOLDER = "GioLandPublic"
 def eea(name: str) -> str:
     """The URL of one EEA service: ``eea("HRL_ImperviousnessDensity_2018")``."""
     return f"{EEA_URL}/{EEA_FOLDER}/{name}/ImageServer"
+
+
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+
+
+def edition(service: str) -> str | None:
+    """The reference year in a service's name or URL, or ``None`` when it names none.
+
+    The EEA names each layer after the year its product describes
+    (``HRL_ImperviousnessDensity_2018``, ``HRL_DominantLeafType2018``): the
+    edition a number comes from, which an export records. Only the service
+    name is read (the last path part before ``/ImageServer``), never the host.
+    """
+    name = service.rstrip("/").removesuffix("/ImageServer").rsplit("/", 1)[-1]
+    years = _YEAR.findall(name)
+    return years[-1] if years else None
 
 
 @dataclass(frozen=True, slots=True)

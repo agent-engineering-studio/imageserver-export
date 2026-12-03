@@ -2,7 +2,9 @@
 
 Give it your ``httpx.AsyncClient`` and timeouts, proxies and pooling stay
 yours; give it none and it opens (and closes) its own. Network errors and
-429/5xx are retried ``retries`` times with exponential backoff.
+429/5xx are retried ``retries`` times with exponential backoff: the policy
+of every Limen library, :class:`limen_common.http.RetryPolicy`, so a
+``Retry-After`` in seconds is honoured and no wait is longer than 30 s.
 
 To route every request through your own HTTP layer (a shared retry policy,
 a cache, a rate limiter), pass ``send``: an ``async (method, url, **kwargs)
@@ -26,6 +28,8 @@ from types import TracebackType
 from typing import Any
 
 import httpx
+from limen_common import atomic_write
+from limen_common.http import RetryPolicy, send
 
 from imageserver_export.errors import ImageServerError
 from imageserver_export.grid import Grid
@@ -33,6 +37,7 @@ from imageserver_export.mosaic import Mosaic, read_band, valid_mask
 from imageserver_export.request import Interpolation, check_image, export_params
 from imageserver_export.service import (
     ServiceInfo,
+    edition,
     parse_attribute_table,
     parse_info,
     parse_services,
@@ -40,7 +45,6 @@ from imageserver_export.service import (
 from imageserver_export.tiles import DEFAULT_TILE_PX, Tile, occupied, plan
 
 Send = Callable[..., Awaitable[httpx.Response]]
-_RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,8 +88,7 @@ class ImageServer:
             None if send is not None else httpx.AsyncClient(follow_redirects=True)
         )
         self._send_hook = send
-        self._retries = retries
-        self._backoff_s = backoff_s
+        self._policy = RetryPolicy(retries=retries, backoff_s=backoff_s)
         self._timeout_s = timeout_s
         self._sleep = sleep
 
@@ -142,7 +145,8 @@ class ImageServer:
 
         The file records where it came from as GeoTIFF metadata: ``source``
         (the service URL), ``interpolation``, ``pixel_type``, ``valid_range``,
-        ``created`` (UTC), ``software`` and ``valid_px``. ``tags`` adds to
+        ``created`` (UTC), ``software``, ``valid_px`` and, when the service
+        name carries a year, ``edition`` (``2018``). ``tags`` adds to
         them, or overrides them.
 
         ``skip_empty`` first asks for one overview of the grid,
@@ -167,6 +171,8 @@ class ImageServer:
             "created": datetime.now(UTC).isoformat(timespec="seconds"),
             "software": f"imageserver-export {version('imageserver-export')}",
         }
+        if (year := edition(self.url)) is not None:
+            provenance["edition"] = year
         if valid_range is not None:
             provenance["valid_range"] = f"{valid_range[0]:g},{valid_range[1]:g}"
         provenance.update(tags or {})
@@ -204,10 +210,13 @@ class ImageServer:
                 reused += 1
                 return tile, await asyncio.to_thread(path.read_bytes)
             image = await fetch(params)
-            cache.mkdir(parents=True, exist_ok=True)
-            part = path.with_suffix(".part")
-            await asyncio.to_thread(part.write_bytes, image)
-            part.replace(path)
+            # A tile fetched is kept whole even if the export is cancelled meanwhile.
+            write = asyncio.ensure_future(asyncio.to_thread(atomic_write, path, image))
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                await write
+                raise
             return tile, image
 
         empty: list[Tile] = []
@@ -244,6 +253,8 @@ class ImageServer:
             except BaseException:
                 for p in pending:
                     p.cancel()
+                # Settle every request before the error surfaces: no write left running.
+                await asyncio.gather(*pending, return_exceptions=True)
                 raise
         if cache is not None:
             shutil.rmtree(cache, ignore_errors=True)
@@ -288,19 +299,12 @@ class ImageServer:
         if self._send_hook is not None:
             return await self._send_hook(method, url, **kwargs)
         assert self._client is not None
-        for attempt in range(self._retries + 1):
-            try:
-                response = await self._client.request(method, url, **kwargs)
-            except httpx.TransportError:
-                if attempt == self._retries:
-                    raise
-            else:
-                if response.status_code not in _RETRY_STATUS:
-                    return response
-                if attempt == self._retries:
-                    response.raise_for_status()
-            await self._sleep(self._backoff_s * 2**attempt)
-        raise AssertionError("unreachable")  # pragma: no cover
+        response = await send(
+            self._client, method, url, policy=self._policy, sleep=self._sleep, **kwargs
+        )
+        if self._policy.should_retry(response):
+            response.raise_for_status()  # still busy after the last try
+        return response
 
 
 async def list_services(folder_url: str, client: httpx.AsyncClient | None = None) -> list[str]:

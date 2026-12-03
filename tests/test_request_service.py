@@ -81,3 +81,14 @@ def test_parse_attribute_table_and_services() -> None:
     assert parse_services(json.dumps(folder)) == ["A"]
     with pytest.raises(ImageServerError):
         parse_services(b"[]")
+
+
+def test_edition_is_the_year_in_the_service_name() -> None:
+    from imageserver_export import edition
+
+    assert edition("HRL_ImperviousnessDensity_2018") == "2018"
+    assert edition("HRL_DominantLeafType2018") == "2018"
+    assert (
+        edition("https://h2019.example/rest/services/F/HRL_Small_2015_005m/ImageServer/") == "2015"
+    )
+    assert edition("https://example.org/rest/services/Layer/ImageServer") is None
