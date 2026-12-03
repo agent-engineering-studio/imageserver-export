@@ -7,6 +7,7 @@ import httpx
 import numpy as np
 import pytest
 import rasterio
+from limen_common import BBox
 
 from imageserver_export import ANSWER_RULES, Explorer
 from imageserver_export.explore import (
@@ -92,7 +93,7 @@ async def test_layers_description_and_table() -> None:
     explore = _explorer()
     assert await explore.list_layers() == ["HRL_ImperviousnessDensity_2018"]
     found = await explore.describe_layer("HRL_ImperviousnessDensity_2018")
-    assert found["pixel_type"] == "U8" and found["crs"] == 3035
+    assert found["pixel_type"] == "U8" and found["crs"] == 3035 and found["edition"] == "2018"
     assert found["url"].endswith("/GioLandPublic/HRL_ImperviousnessDensity_2018/ImageServer")
     assert found["value_labels"] == {
         "10": "10% imperviousness value",
@@ -100,7 +101,7 @@ async def test_layers_description_and_table() -> None:
         "254": "unclassifiable",
     }
     plain = await explore.describe_layer("https://e.org/rest/services/Plain/ImageServer/")
-    assert plain["value_labels"] == {}
+    assert plain["value_labels"] == {} and plain["edition"] is None
     assert len(await explore.attribute_table("X", limit=2)) == 2
     with pytest.raises(ValueError, match="limit"):
         await explore.attribute_table("X", limit=0)
@@ -149,6 +150,7 @@ async def test_export_area_writes_only_into_the_output_folder(tmp_path: Path) ->
     path = Path(found["path"])
     assert path == (tmp_path / "milan.tif").resolve() and path.exists()
     assert found["valid_fraction"] == pytest.approx(0.5, abs=0.01) and found["skipped"] == 0
+    assert found["edition"] is None
     with rasterio.open(path) as r:
         assert r.crs.to_epsg() == 3035 and r.tags()["valid_range"] == "0,100"
     for bad in ("../escape", "", ".hidden", "a/b"):
@@ -159,7 +161,7 @@ async def test_export_area_writes_only_into_the_output_folder(tmp_path: Path) ->
 def test_pure_helpers() -> None:
     assert service_url("https://e.org/x/ImageServer/") == "https://e.org/x/ImageServer"
     assert label_of({"ClassName": "a"}) == "a" and label_of({"Value": 1}) is None
-    assert check_bbox([1, 2, 3, 4]) == (1.0, 2.0, 3.0, 4.0)
+    assert check_bbox([1, 2, 3, 4]) == BBox(1.0, 2.0, 3.0, 4.0) == (1.0, 2.0, 3.0, 4.0)
     assert check_range(None) is None and check_range([0, 100]) == (0.0, 100.0)
     grid = Grid(crs=3035, left=0, top=10, res=1, width=10, height=10)
     assert check_pixels(grid, 100) is grid

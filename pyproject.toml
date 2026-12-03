@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "httpx>=0.27",
+    "limen-common[http]>=0.1.1",
     "numpy>=1.26",
     "rasterio>=1.3",
 ]

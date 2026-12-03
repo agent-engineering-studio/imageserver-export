@@ -267,13 +267,14 @@ async def test_resume_reuses_the_tiles_of_a_failed_run(tmp_path: Path) -> None:
         with pytest.raises(ImageServerError, match="busy"):
             await s.export(GRID, dest, tile_px=3, concurrency=1, resume=True)
     assert not dest.exists() and cache.is_dir()
-    kept = len(list(cache.glob("*.tif")))
-    assert kept >= 1
+    assert list(cache.glob("*.tif"))
 
     server.requests.clear()
     async with _server(server) as s:
         result = await s.export(GRID, dest, tile_px=3, concurrency=1, resume=True)
-    assert result.reused == kept and len(server.requests) == 6 - kept
+    # A tile already being written when the run failed is still kept whole.
+    assert result.reused >= 1 and result.reused + len(server.requests) == 6
+    assert not list(tmp_path.glob("**/*.part"))
     assert dest.exists() and not cache.exists()
     with rasterio.open(dest) as r:
         band = r.read(1)
@@ -296,3 +297,29 @@ def test_mosaic_fill_needs_nodata(tmp_path: Path) -> None:
         m.fill(Tile(0, 0, 2, 2))
     with rasterio.open(tmp_path / "b.tif") as r:
         assert (r.read(1) == 255).all() and r.tags()["valid_px"] == "0"
+
+
+async def test_retry_after_is_honoured_and_the_edition_recorded(tmp_path: Path) -> None:
+    waits: list[float] = []
+
+    async def sleep(s: float) -> None:
+        waits.append(s)
+
+    server = _Server()
+    busy = [True]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if busy:
+            busy.pop()
+            return httpx.Response(503, headers={"Retry-After": "7"})
+        return server(request)
+
+    url = "https://example.org/arcgis/rest/services/Folder/Layer_2018/ImageServer"
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    async with ImageServer(url, client, sleep=sleep) as s:
+        server_info = await s.info()
+        await s.export(GRID, tmp_path / "out.tif")
+    await client.aclose()
+    assert server_info.name == "Layer" and waits == [7.0]
+    with rasterio.open(tmp_path / "out.tif") as r:
+        assert r.tags()["edition"] == "2018"
