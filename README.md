@@ -252,6 +252,11 @@ at 4096 px) and `concurrency="auto"` adapts the requests in flight: one more
 after a window at a stable speed, half as many on a 429/503 or when a
 request gets twice as slow per pixel. `on_event` tells you each decision.
 
+`cog=True` writes a Cloud-Optimized GeoTIFF: overviews built by nearest
+neighbour (averaging would blend the 255 sentinel into the percentages) and
+the IFDs in COG order, so QGIS, GDAL `/vsicurl/` or a web viewer read a
+national raster straight from object storage. Still a file or nothing.
+
 `resume` keeps every tile that arrived in `italy.tif.tiles/`: if the export
 fails half way, running it again only asks for the missing ones.
 

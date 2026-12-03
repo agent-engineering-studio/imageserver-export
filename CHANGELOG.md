@@ -34,6 +34,10 @@ All notable changes to this project are documented here. The format follows
   time per pixel. Each decision goes to the new `on_event(Event(kind, value,
   reason))`. `Gate`, `auto_tile_px()`; `ImageServer(..., clock=time.monotonic)`
   times the requests. Both opt-in. ([#7])
+- `export(..., cog=True)` / `Mosaic(..., cog=True)`: a Cloud-Optimized
+  GeoTIFF, with overviews by nearest neighbour down to one 256 px block, IFDs
+  before the data; the `.part` is rewritten before the rename, so still a
+  file or nothing. `to_cog(src, dst)`. ([#9])
 
 ### Changed
 
@@ -51,6 +55,7 @@ All notable changes to this project are documented here. The format follows
 
 [#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
 [#7]: https://github.com/agent-engineering-studio/imageserver-export/issues/7
+[#9]: https://github.com/agent-engineering-studio/imageserver-export/issues/9
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
 

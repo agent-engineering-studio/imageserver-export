@@ -67,6 +67,27 @@ def valid_pixels(
     return np.asarray(valid_mask(bands, valid_range=valid_range, nodata=nodata).all(axis=0))
 
 
+def to_cog(src: Path, dst: Path) -> None:
+    """Rewrite the GeoTIFF ``src`` as a Cloud-Optimized GeoTIFF at ``dst``.
+
+    Overviews halve the size down to one 256 px block, by nearest
+    neighbour; blocks of 256 px, deflate, metadata tags kept.
+    """
+    from rasterio.shutil import copy
+
+    copy(
+        src,
+        dst,
+        driver="COG",
+        BLOCKSIZE=256,
+        COMPRESS="DEFLATE",
+        OVERVIEWS="AUTO",
+        OVERVIEW_RESAMPLING="NEAREST",
+        RESAMPLING="NEAREST",
+        BIGTIFF="IF_SAFER",
+    )
+
+
 class Mosaic:
     """A tiled, compressed GeoTIFF on ``grid``, written to ``<path>.part``.
 
@@ -79,6 +100,13 @@ class Mosaic:
 
     ``count`` bands are written; ``valid_px`` counts the pixels valid on band
     ``valid_band`` (1-based), or on every band when it is ``None``.
+
+    ``cog`` writes a Cloud-Optimized GeoTIFF: once the ``.part`` is whole,
+    overviews are built by nearest neighbour (averaging would blend the 255
+    "no data" sentinel into the percentages) and the file is rewritten with
+    its overviews and IFDs in COG order, still before the rename. A reader
+    can then take a national raster straight from object storage
+    (GDAL ``/vsicurl/``, QGIS, web viewers), one window and one zoom at a time.
     """
 
     def __init__(
@@ -92,6 +120,7 @@ class Mosaic:
         tags: Mapping[str, str] | None = None,
         count: int = 1,
         valid_band: int | None = 1,
+        cog: bool = False,
     ) -> None:
         if count < 1:
             raise ValueError("count must be ≥ 1")
@@ -106,6 +135,7 @@ class Mosaic:
         self.tags = dict(tags or {})
         self.count = count
         self.valid_band = valid_band
+        self.cog = cog
         self.valid_px = 0
         self._dst: Any = None
 
@@ -142,10 +172,21 @@ class Mosaic:
             if exc_type is None:
                 self._dst.update_tags(**self.tags, valid_px=str(self.valid_px))
             self._dst.close()
-        if exc_type is None:
-            self.partial.replace(self.path)
-        else:
+        if exc_type is not None:
             self.partial.unlink(missing_ok=True)
+            return
+        if self.cog:
+            cog = self.path.with_name(f"{self.path.name}.cog.part")
+            try:
+                to_cog(self.partial, cog)
+            except BaseException:
+                cog.unlink(missing_ok=True)
+                self.partial.unlink(missing_ok=True)
+                raise
+            self.partial.unlink()
+            cog.replace(self.path)
+        else:
+            self.partial.replace(self.path)
 
     def paste(self, tile: Tile, image: bytes) -> int:
         """Write one tile into its window, every band; the number of valid pixels in it.
