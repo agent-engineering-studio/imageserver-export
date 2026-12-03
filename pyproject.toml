@@ -80,7 +80,10 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers"
+addopts = "--strict-markers -m 'not live'"
+markers = [
+    "live: talks to the real EEA server; run with `pytest -m live tests/live`",
+]
 asyncio_mode = "auto"
 
 [tool.coverage.run]

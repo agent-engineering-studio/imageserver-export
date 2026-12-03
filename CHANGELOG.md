@@ -44,6 +44,13 @@ All notable changes to this project are documented here. The format follows
   share). A layer name means an EEA layer, a URL any ImageServer; progress
   on stderr, `--json` on stdout; exit 2 for bad arguments, 1 for a service
   or network failure. ([#8])
+- `tests/live/`: the contract with the live EEA server (layers listed, each
+  description parsed, a Milan export's size, CRS and valid share within a
+  tolerance, attribute tables with `Value` and labels, a bad request still an
+  `ImageServerError`). Marked `live`, excluded by default; the `live`
+  workflow runs it weekly and on demand, records every `?f=json`, and on a
+  failure lets Claude open or update one `live-contract` issue with a
+  diagnosis (words only; it needs the `ANTHROPIC_API_KEY` secret). ([#4])
 
 ### Changed
 
@@ -59,6 +66,7 @@ All notable changes to this project are documented here. The format follows
 - `check_bbox()` returns a `limen_common.BBox` (still the tuple
   `(min_lon, min_lat, max_lon, max_lat)`).
 
+[#4]: https://github.com/agent-engineering-studio/imageserver-export/issues/4
 [#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
 [#7]: https://github.com/agent-engineering-studio/imageserver-export/issues/7
 [#8]: https://github.com/agent-engineering-studio/imageserver-export/issues/8
