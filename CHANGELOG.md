@@ -38,6 +38,12 @@ All notable changes to this project are documented here. The format follows
   GeoTIFF, with overviews by nearest neighbour down to one 256 px block, IFDs
   before the data; the `.part` is rewritten before the rename, so still a
   file or nothing. `to_cog(src, dst)`. ([#9])
+- `imageserver-export`, a command line over the library (argparse, no new
+  dependency): `layers`, `info`, `export` (every export option, `--bbox-crs`
+  for a box in another CRS) and `aggregate` (a 2-band GeoTIFF: mean, valid
+  share). A layer name means an EEA layer, a URL any ImageServer; progress
+  on stderr, `--json` on stdout; exit 2 for bad arguments, 1 for a service
+  or network failure. ([#8])
 
 ### Changed
 
@@ -55,6 +61,7 @@ All notable changes to this project are documented here. The format follows
 
 [#6]: https://github.com/agent-engineering-studio/imageserver-export/issues/6
 [#7]: https://github.com/agent-engineering-studio/imageserver-export/issues/7
+[#8]: https://github.com/agent-engineering-studio/imageserver-export/issues/8
 [#9]: https://github.com/agent-engineering-studio/imageserver-export/issues/9
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
