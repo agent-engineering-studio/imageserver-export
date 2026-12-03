@@ -126,6 +126,20 @@ asyncio.run(main())
 layer uses 254 for "unclassifiable" and 255 for "no data" (the sea, or
 outside Europe), and both are kept in the file as they are.
 
+Or from a shell, no Python to write:
+
+```bash
+imageserver-export layers                                   # the EEA layers
+imageserver-export info HRL_ImperviousnessDensity_2018
+imageserver-export export HRL_ImperviousnessDensity_2018 milan.tif \
+    --bbox 8.95,45.33,9.45,45.62 --res 100 --valid-range 0,100 [--resume] [--skip-empty] [--cog]
+imageserver-export aggregate milan.tif --factor 10 --out milan_1km.tif
+```
+
+A layer name means an EEA layer, a URL any ImageServer. Progress goes to
+stderr; `--json` prints the result as JSON on stdout. `--bbox-crs 32632`
+gives the box in another CRS. `imageserver-export export --help` lists the rest.
+
 ### 3. Read it
 
 The result is an ordinary GeoTIFF: open it in QGIS, or read it with
@@ -430,8 +444,6 @@ make check                                   # ruff, mypy --strict, pytest (100 
 uv run --group docs python docs/make_images.py  # redraw the README images from live data
 uv run --group docs zensical serve           # the documentation site, locally
 ```
-
-Ideas: a command-line `imageserver-export` entry point.
 
 ## License
 

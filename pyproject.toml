@@ -28,6 +28,9 @@ dependencies = [
     "rasterio>=1.3",
 ]
 
+[project.scripts]
+imageserver-export = "imageserver_export.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/agent-engineering-studio/imageserver-export"
 Issues = "https://github.com/agent-engineering-studio/imageserver-export/issues"
