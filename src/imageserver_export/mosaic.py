@@ -39,6 +39,34 @@ def read_band(image: bytes) -> np.ndarray:
     return band
 
 
+def read_bands(image: bytes) -> np.ndarray:
+    """Every band of a GeoTIFF held in memory: an array of ``(bands, rows, cols)``."""
+    from rasterio.io import MemoryFile
+
+    with MemoryFile(image) as mem, mem.open() as src:
+        bands: np.ndarray = src.read()
+    return bands
+
+
+def valid_pixels(
+    bands: np.ndarray,
+    *,
+    valid_band: int | None,
+    valid_range: tuple[float, float] | None,
+    nodata: float | None,
+) -> np.ndarray:
+    """Which pixels of ``(bands, rows, cols)`` hold data, judged on one band or on all.
+
+    ``valid_band`` is 1-based (the GeoTIFF band number); ``None`` keeps a pixel
+    only when every band holds data there (:func:`valid_mask` on each).
+    """
+    import numpy as np
+
+    if valid_band is not None:
+        return valid_mask(bands[valid_band - 1], valid_range=valid_range, nodata=nodata)
+    return np.asarray(valid_mask(bands, valid_range=valid_range, nodata=nodata).all(axis=0))
+
+
 class Mosaic:
     """A tiled, compressed GeoTIFF on ``grid``, written to ``<path>.part``.
 
@@ -48,6 +76,9 @@ class Mosaic:
 
     ``tags`` are written as GeoTIFF metadata when the mosaic is whole,
     together with ``valid_px``: where the pixels came from travels with them.
+
+    ``count`` bands are written; ``valid_px`` counts the pixels valid on band
+    ``valid_band`` (1-based), or on every band when it is ``None``.
     """
 
     def __init__(
@@ -59,7 +90,13 @@ class Mosaic:
         nodata: float | None = 255,
         valid_range: tuple[float, float] | None = None,
         tags: Mapping[str, str] | None = None,
+        count: int = 1,
+        valid_band: int | None = 1,
     ) -> None:
+        if count < 1:
+            raise ValueError("count must be ≥ 1")
+        if valid_band is not None and not 1 <= valid_band <= count:
+            raise ValueError(f"valid_band is a band number from 1 to {count}, or None")
         self.path = path
         self.partial = path.with_name(f"{path.name}.part")
         self.grid = grid
@@ -67,6 +104,8 @@ class Mosaic:
         self.nodata = nodata
         self.valid_range = valid_range
         self.tags = dict(tags or {})
+        self.count = count
+        self.valid_band = valid_band
         self.valid_px = 0
         self._dst: Any = None
 
@@ -80,7 +119,7 @@ class Mosaic:
             driver="GTiff",
             width=self.grid.width,
             height=self.grid.height,
-            count=1,
+            count=self.count,
             dtype=self.dtype,
             crs=f"EPSG:{self.grid.crs}",
             transform=self.grid.transform,
@@ -109,34 +148,43 @@ class Mosaic:
             self.partial.unlink(missing_ok=True)
 
     def paste(self, tile: Tile, image: bytes) -> int:
-        """Write one tile into its window; the number of valid pixels in it.
+        """Write one tile into its window, every band; the number of valid pixels in it.
 
-        A tile whose size differs from the one asked for raises: pasting it
-        would shift the data by however many pixels the service got wrong.
+        A tile whose size or band count differs from the one asked for
+        raises: pasting it would shift the data by however many pixels the
+        service got wrong, or mix bands up.
         """
         import numpy as np
         from rasterio.windows import Window
 
-        band = read_band(image)
-        if band.shape != (tile.height, tile.width):
+        bands = read_bands(image)
+        if bands.shape != (self.count, tile.height, tile.width):
             raise ImageServerError(
-                f"the service returned {band.shape[1]}x{band.shape[0]} pixels "
-                f"for a {tile.width}x{tile.height} tile"
+                f"the service returned {bands.shape[2]}x{bands.shape[1]} pixels "
+                f"in {bands.shape[0]} band(s) for a {tile.width}x{tile.height} tile "
+                f"in {self.count}"
             )
-        band = band.astype(self.dtype, copy=False)
-        self._dst.write(band, 1, window=Window(tile.col_off, tile.row_off, tile.width, tile.height))
+        bands = bands.astype(self.dtype, copy=False)
+        self._dst.write(bands, window=Window(tile.col_off, tile.row_off, tile.width, tile.height))
         valid = int(
-            np.count_nonzero(valid_mask(band, valid_range=self.valid_range, nodata=self.nodata))
+            np.count_nonzero(
+                valid_pixels(
+                    bands,
+                    valid_band=self.valid_band,
+                    valid_range=self.valid_range,
+                    nodata=self.nodata,
+                )
+            )
         )
         self.valid_px += valid
         return valid
 
     def fill(self, tile: Tile) -> None:
-        """Write ``nodata`` into a tile's window: a tile known to hold no data."""
+        """Write ``nodata`` into a tile's window, every band: a tile known to hold no data."""
         import numpy as np
         from rasterio.windows import Window
 
         if self.nodata is None:
             raise ValueError("filling a tile needs a nodata value")
-        band = np.full((tile.height, tile.width), self.nodata, dtype=self.dtype)
-        self._dst.write(band, 1, window=Window(tile.col_off, tile.row_off, tile.width, tile.height))
+        bands = np.full((self.count, tile.height, tile.width), self.nodata, dtype=self.dtype)
+        self._dst.write(bands, window=Window(tile.col_off, tile.row_off, tile.width, tile.height))

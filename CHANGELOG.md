@@ -11,6 +11,16 @@ All notable changes to this project are documented here. The format follows
 - `edition(service)`: the year in a service's name (`"2018"`), `None` when it
   has none. Every export records it as the `edition` GeoTIFF tag;
   `Explorer.describe_layer()` and `Explorer.export_area()` return it. ([#16])
+- `Grid.from_bounds(bounds, src_crs, *, res, crs=3035)`: a box in any CRS,
+  reprojected with densified edges and snapped outward; `Grid.from_lonlat` is
+  now `from_bounds` from EPSG:4326. ([#10])
+- Multi-band exports: `export(..., bands=n)` writes every band of the
+  service, `band_ids=[...]` (0-based, sent as `bandIds`) asks for a subset in
+  that order; each tile is checked to hold that many bands. `valid_band`
+  (1-based, default 1) is the band valid pixels are counted and `skip_empty`
+  judged on; `None` counts a pixel only when every band holds data.
+  `Mosaic(..., count=1, valid_band=1)`, `read_bands()`, `valid_pixels()`,
+  `export_params(..., band_ids=None)`. ([#10])
 
 ### Changed
 
@@ -26,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 - `check_bbox()` returns a `limen_common.BBox` (still the tuple
   `(min_lon, min_lat, max_lon, max_lat)`).
 
+[#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
 
 ## [0.3.0] - 2026-11-29

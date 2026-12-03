@@ -19,7 +19,7 @@ import hashlib
 import json
 import math
 import shutil
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -33,7 +33,7 @@ from limen_common.http import RetryPolicy, send
 
 from imageserver_export.errors import ImageServerError
 from imageserver_export.grid import Grid
-from imageserver_export.mosaic import Mosaic, read_band, valid_mask
+from imageserver_export.mosaic import Mosaic, read_bands, valid_pixels
 from imageserver_export.request import Interpolation, check_image, export_params
 from imageserver_export.service import (
     ServiceInfo,
@@ -134,6 +134,9 @@ class ImageServer:
         tags: Mapping[str, str] | None = None,
         skip_empty: bool = False,
         resume: bool = False,
+        bands: int | None = None,
+        band_ids: Sequence[int] | None = None,
+        valid_band: int | None = 1,
     ) -> Export:
         """``grid`` of this service as a GeoTIFF at ``dest``, written atomically.
 
@@ -161,7 +164,18 @@ class ImageServer:
         its request: a run that fails keeps them, and the next run with the
         same arguments reuses them instead of asking again. The directory is
         deleted once the GeoTIFF is whole.
+
+        Multi-band services (``info().band_count > 1``): pass ``bands`` (how
+        many the service returns) to write every band, or ``band_ids``
+        (0-based) to ask for a subset, written in that order. Each tile is
+        checked to hold that many bands. ``valid_band`` (1-based, in the file
+        written) is the band valid pixels are counted on, and the one
+        ``skip_empty`` judges; ``None`` counts a pixel only when every band
+        holds data there.
         """
+        count = len(band_ids) if band_ids is not None else (bands or 1)
+        if bands is not None and band_ids is not None and bands != len(band_ids):
+            raise ValueError("bands is the number of band_ids: pass one of the two")
         if skip_empty and nodata is None:
             raise ValueError("skip_empty needs a nodata value to fill the empty tiles with")
         provenance = {
@@ -189,6 +203,7 @@ class ImageServer:
                 crs=on.crs,
                 pixel_type=pixel_type,
                 interpolation=interpolation,
+                band_ids=band_ids,
             )
 
         async def fetch(params: dict[str, str]) -> bytes:
@@ -230,14 +245,23 @@ class ImageServer:
                 width=math.ceil(grid.width / factor),
                 height=math.ceil(grid.height / factor),
             )
-            band = await self._overview(overview, fetch, params_for, tile_px=tile_px)
-            mask = valid_mask(band, valid_range=valid_range, nodata=nodata)
+            stack = await self._overview(overview, fetch, params_for, tile_px=tile_px)
+            mask = valid_pixels(
+                stack, valid_band=valid_band, valid_range=valid_range, nodata=nodata
+            )
             empty = [t for t in tiles if not occupied(t, mask, factor)]
             tiles = [t for t in tiles if occupied(t, mask, factor)]
         total = len(tiles) + len(empty)
 
         with Mosaic(
-            dest, grid, dtype=dtype, nodata=nodata, valid_range=valid_range, tags=provenance
+            dest,
+            grid,
+            dtype=dtype,
+            nodata=nodata,
+            valid_range=valid_range,
+            tags=provenance,
+            count=count,
+            valid_band=valid_band,
         ) as mosaic:
             for done, tile in enumerate(empty, 1):
                 await asyncio.to_thread(mosaic.fill, tile)
@@ -276,23 +300,24 @@ class ImageServer:
         *,
         tile_px: int,
     ) -> Any:
-        """The overview grid as one array, in as many requests as it needs."""
+        """The overview grid as one ``(bands, rows, cols)`` array, in as many requests as needed."""
         import numpy as np
 
         out: Any = None
         for tile in plan(overview, tile_px=tile_px):
-            band = read_band(await fetch(params_for(tile, overview)))
-            if band.shape != (tile.height, tile.width):
+            stack = read_bands(await fetch(params_for(tile, overview)))
+            if stack.shape[1:] != (tile.height, tile.width):
                 raise ImageServerError(
-                    f"the service returned {band.shape[1]}x{band.shape[0]} pixels "
+                    f"the service returned {stack.shape[2]}x{stack.shape[1]} pixels "
                     f"for a {tile.width}x{tile.height} overview tile"
                 )
             if out is None:
-                out = np.empty((overview.height, overview.width), dtype=band.dtype)
+                out = np.empty((stack.shape[0], overview.height, overview.width), stack.dtype)
             out[
+                :,
                 tile.row_off : tile.row_off + tile.height,
                 tile.col_off : tile.col_off + tile.width,
-            ] = band
+            ] = stack
         return out
 
     async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:

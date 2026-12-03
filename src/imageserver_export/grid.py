@@ -72,14 +72,22 @@ class Grid:
         )
 
     @classmethod
-    def from_lonlat(cls, bbox: Bounds, *, res: float, crs: int = 3035) -> Grid:
-        """The grid covering a longitude/latitude box, in ``crs`` (LAEA Europe by default).
+    def from_bounds(cls, bounds: Bounds, src_crs: int, *, res: float, crs: int = 3035) -> Grid:
+        """The grid covering ``bounds`` given in ``src_crs``, in ``crs`` (LAEA Europe by default).
 
         The box is reprojected with densified edges, not by its four corners:
-        in an equal-area projection the sides of a geographic box curve, and
-        the southernmost point is not a corner. Measured on Italy, the corners
-        alone cut 6.8 km off the southern edge (Lampedusa outside the raster).
+        across projections the sides of a box curve, and the extreme point is
+        often not a corner. Measured on Italy from longitude/latitude, the
+        corners alone cut 6.8 km off the southern edge (Lampedusa outside the
+        raster). With ``src_crs == crs`` the bounds are only snapped.
         """
         from rasterio.warp import transform_bounds
 
-        return cls.snap(transform_bounds(4326, crs, *bbox, densify_pts=101), res=res, crs=crs)
+        if src_crs != crs:
+            bounds = transform_bounds(src_crs, crs, *bounds, densify_pts=101)
+        return cls.snap(bounds, res=res, crs=crs)
+
+    @classmethod
+    def from_lonlat(cls, bbox: Bounds, *, res: float, crs: int = 3035) -> Grid:
+        """The grid covering a longitude/latitude box: :meth:`from_bounds` from EPSG:4326."""
+        return cls.from_bounds(bbox, 4326, res=res, crs=crs)
