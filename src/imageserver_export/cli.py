@@ -27,9 +27,10 @@ from typing import Any
 import httpx
 
 from imageserver_export.aggregate import aggregate
+from imageserver_export.catalog import default_range
 from imageserver_export.client import ImageServer, list_services
 from imageserver_export.errors import ImageServerError
-from imageserver_export.explore import DTYPES, service_url
+from imageserver_export.explore import DTYPES, check_range, service_url
 from imageserver_export.grid import Grid
 from imageserver_export.service import EEA_FOLDER, EEA_URL, edition
 
@@ -151,7 +152,7 @@ async def _run(args: argparse.Namespace, client: httpx.AsyncClient) -> None:
         pixel_type=pixel_type,
         dtype=DTYPES.get(pixel_type, "float64"),
         nodata=args.nodata,
-        valid_range=args.valid_range,
+        valid_range=check_range(default_range(server.url, args.valid_range)),
         tile_px=args.tile_px,
         concurrency=args.concurrency,
         on_tile=_progress,

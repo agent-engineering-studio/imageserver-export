@@ -74,6 +74,8 @@ def test_export_prints_progress_and_a_summary(
         main([*args, "--cog", "--tile-px", "auto", "--concurrency", "auto"], client=_client()) == 0
     )
     assert capsys.readouterr().out.startswith(f"wrote {dest}:")
+    with rasterio.open(dest) as r:  # the catalog's range, without --valid-range
+        assert r.tags()["valid_range"] == "0,100"
     utm = ["--bbox", "500000,5030000,502000,5032000", "--bbox-crs", "32632"]
     assert main([*args[:3], *utm, "--res", "100", "--band-ids", "0"], client=_client()) == 0
 

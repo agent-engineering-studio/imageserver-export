@@ -1,6 +1,6 @@
 [project]
 name = "imageserver-export"
-version = "0.4.0"
+version = "0.5.0"
 description = "Export ArcGIS ImageServer rasters (like the open Copernicus Land layers the EEA serves) to aligned, atomic GeoTIFF mosaics"
 readme = "README.md"
 keywords = ["arcgis", "imageserver", "geotiff", "raster", "copernicus", "eea", "land monitoring", "imperviousness", "gis"]
