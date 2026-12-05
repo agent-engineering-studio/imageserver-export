@@ -6,8 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Added
 
+- A reviewed layer catalog, `imageserver_export.catalog`: `Layer` (kind,
+  year, native `res` and `crs`, `valid_range`, `sentinels` and their meaning),
+  `CATALOG` by service name, `eea_layer(name_or_eea_url)` and
+  `default_range(service, valid_range)`. `Explorer.area_summary()`,
+  `Explorer.export_area()` and `imageserver-export export` use the layer's
+  `valid_range` when the caller passes none, so sentinels stay out of every
+  mean without asking; `Explorer.describe_layer()` returns the entry as
+  `catalog` (`None` for a layer without one), and `ANSWER_RULES` point to it.
+  The catalog holds only `HRL_ImperviousnessDensity_2018` (0-100; 254
+  unclassifiable, 255 no data) for now: the other layers wait for the EEA
+  server, to be recorded and reviewed. ([#3])
 - The `live` workflow says when the EEA server is back. A daily probe asks
   for one service description (`?f=json`); a 200 that is JSON counts as up,
   an outage page does not. When the server is up, every open issue labelled
@@ -90,6 +103,7 @@ All notable changes to this project are documented here. The format follows
 [#10]: https://github.com/agent-engineering-studio/imageserver-export/issues/10
 [#11]: https://github.com/agent-engineering-studio/imageserver-export/issues/11
 [#16]: https://github.com/agent-engineering-studio/imageserver-export/issues/16
+[#3]: https://github.com/agent-engineering-studio/imageserver-export/issues/3
 
 ## [0.3.0] - 2026-11-29
 

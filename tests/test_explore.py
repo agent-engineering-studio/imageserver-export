@@ -95,6 +95,8 @@ async def test_layers_description_and_table() -> None:
     found = await explore.describe_layer("HRL_ImperviousnessDensity_2018")
     assert found["pixel_type"] == "U8" and found["crs"] == 3035 and found["edition"] == "2018"
     assert found["url"].endswith("/GioLandPublic/HRL_ImperviousnessDensity_2018/ImageServer")
+    assert found["catalog"]["kind"] == "percentage"
+    assert found["catalog"]["valid_range"] == [0, 100]
     assert found["value_labels"] == {
         "10": "10% imperviousness value",
         "30": "30% imperviousness value",
@@ -102,6 +104,7 @@ async def test_layers_description_and_table() -> None:
     }
     plain = await explore.describe_layer("https://e.org/rest/services/Plain/ImageServer/")
     assert plain["value_labels"] == {} and plain["edition"] is None
+    assert plain["catalog"] is None
     assert len(await explore.attribute_table("X", limit=2)) == 2
     with pytest.raises(ValueError, match="limit"):
         await explore.attribute_table("X", limit=0)
@@ -124,6 +127,17 @@ async def test_area_summary_keeps_sentinels_out_of_the_mean() -> None:
     labels = {c["value"]: c["label"] for c in found["classes"]}
     assert labels[10] == "10% imperviousness value" and labels[255] is None
     assert found["crs"] == 3035 and found["width"] * found["height"] == found["pixels"]
+
+
+async def test_a_catalogued_layer_gets_its_valid_range_by_default(tmp_path: Path) -> None:
+    explore = _explorer(tmp_path)
+    imd = "HRL_ImperviousnessDensity_2018"
+    found = await explore.area_summary(imd, BOX, res=100)
+    assert found["valid_fraction"] == pytest.approx(0.5, abs=0.01)
+    assert found["mean"] == pytest.approx(20, abs=0.5)
+    written = await explore.export_area(imd, BOX, res=200, name="imd")
+    with rasterio.open(written["path"]) as r:
+        assert r.tags()["valid_range"] == "0,100"
 
 
 async def test_areas_are_capped_and_arguments_checked(tmp_path: Path) -> None:

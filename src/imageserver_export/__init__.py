@@ -12,6 +12,7 @@ from importlib.metadata import version
 
 from imageserver_export.adaptive import AUTO_TILE_CAP, Aimd, Event, Gate, auto_tile_px
 from imageserver_export.aggregate import Aggregate, aggregate
+from imageserver_export.catalog import CATALOG, Layer, default_range, eea_layer
 from imageserver_export.client import Export, ImageServer, Send, list_services
 from imageserver_export.errors import ImageServerError
 from imageserver_export.explore import (
@@ -54,6 +55,7 @@ __version__ = version("imageserver-export")
 __all__ = [
     "ANSWER_RULES",
     "AUTO_TILE_CAP",
+    "CATALOG",
     "DEFAULT_TILE_PX",
     "EEA_FOLDER",
     "EEA_URL",
@@ -68,6 +70,7 @@ __all__ = [
     "ImageServer",
     "ImageServerError",
     "Interpolation",
+    "Layer",
     "Mosaic",
     "Send",
     "ServiceInfo",
@@ -80,8 +83,10 @@ __all__ = [
     "check_name",
     "check_pixels",
     "check_range",
+    "default_range",
     "edition",
     "eea",
+    "eea_layer",
     "export_params",
     "label_of",
     "list_services",

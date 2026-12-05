@@ -19,6 +19,7 @@ nav = [
     { "Mosaic writer" = "api/mosaic.md" },
     { "Coarse cells" = "api/aggregate.md" },
     { "Answers about a layer" = "api/explore.md" },
+    { "Layer catalog" = "api/catalog.md" },
     { "Errors" = "api/errors.md" },
   ] },
   { "Changelog" = "changelog.md" },

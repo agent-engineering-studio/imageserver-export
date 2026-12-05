@@ -41,6 +41,7 @@ import numpy as np
 import numpy.typing as npt
 from limen_common import BBox
 
+from imageserver_export.catalog import default_range, eea_layer
 from imageserver_export.client import ImageServer, list_services
 from imageserver_export.grid import Grid
 from imageserver_export.mosaic import valid_mask
@@ -55,9 +56,11 @@ grassland, water and wetness, small woody features. A `service` is one of
 those names (list_layers) or the full URL of any ImageServer.
 
 Start with describe_layer: it says the pixel type, the native resolution and
-what each value means. Percentage layers use 0-100 and keep sentinels in the
-same band (254 unclassifiable, 255 no data): pass valid_range [0, 100] so they
-stay out of every mean. Boxes are [min_lon, min_lat, max_lon, max_lat].
+what each value means; its `catalog` entry, when the layer has one, is the
+reviewed kind, valid range and sentinels. Percentage layers use 0-100 and
+keep sentinels in the same band (254 unclassifiable, 255 no data): a layer
+in the catalog gets its valid_range by default, for any other pass
+valid_range [0, 100] so they stay out of every mean. Boxes are [min_lon, min_lat, max_lon, max_lat].
 sample_point gives the value at a place; area_summary the mean, the valid
 share and the class counts of a box; export_area writes a GeoTIFF.
 
@@ -305,11 +308,18 @@ class Explorer:
     async def describe_layer(self, service: str) -> dict[str, Any]:
         """What a layer is: pixel type, native resolution, CRS, extent, URL, edition, labels.
 
-        ``edition`` is the year in the layer's name (``"2018"``), ``None`` when it has none.
+        ``edition`` is the year in the layer's name (``"2018"``), ``None`` when it has none;
+        ``catalog`` the reviewed :class:`~imageserver_export.catalog.Layer` entry, ``None``
+        when the layer has none.
         """
         server = self.open(service)
         info = await server.info()
-        found = asdict(info) | {"url": server.url, "edition": edition(server.url)}
+        layer = eea_layer(server.url)
+        found = asdict(info) | {
+            "url": server.url,
+            "edition": edition(server.url),
+            "catalog": layer.as_dict() if layer else None,
+        }
         found["value_labels"] = {str(k): v for k, v in (await self.labels(server)).items()}
         return found
 
@@ -360,12 +370,13 @@ class Explorer:
         """Mean, min, max, valid share and class counts of a box, at ``res`` metres.
 
         :func:`summarize` of the box, with a ``label`` on each class and the
-        ``width``, ``height``, ``res`` and ``crs`` of the grid read. Pass
-        ``valid_range`` [0, 100] for percentage layers, so sentinels stay out
-        of the mean.
+        ``width``, ``height``, ``res`` and ``crs`` of the grid read.
+        ``valid_range`` defaults to the catalog's for the layer
+        (:func:`~imageserver_export.catalog.default_range`); pass [0, 100] for
+        other percentage layers, so sentinels stay out of the mean.
         """
         server = self.open(service)
-        valid = check_range(valid_range)
+        valid = check_range(default_range(server.url, valid_range))
         grid = check_pixels(Grid.from_lonlat(check_bbox(bbox), res=res), self.summary_max_px)
         found = summarize(
             await read_area(server, grid, valid_range=valid, nodata=nodata),
@@ -391,10 +402,11 @@ class Explorer:
         LAEA Europe (EPSG:3035), nearest neighbour, written whole or not at
         all. Returns ``{path, width, height, tiles, skipped, valid_fraction, crs,
         edition}``; ``edition`` is the year in the layer's name, ``None`` without one.
+        ``valid_range`` defaults to the catalog's for the layer.
         """
         check_name(name)
         server = self.open(service)
-        valid = check_range(valid_range)
+        valid = check_range(default_range(server.url, valid_range))
         grid = check_pixels(Grid.from_lonlat(check_bbox(bbox), res=res), self.export_max_px)
         info = await server.info()
         dest = self.output / f"{name.removesuffix('.tif')}.tif"
