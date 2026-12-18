@@ -17,6 +17,8 @@ def test_an_entry_is_found_by_name_or_eea_url() -> None:
     assert layer.kind == "percentage" and layer.valid_range == (0, 100)
     assert dict(layer.sentinels) == {254: "unclassifiable", 255: "no data"}
     assert (layer.res, layer.crs, layer.year) == (10, 3035, "2018")
+    assert layer.label_field == "Class_name" and layer.units == "percent"
+    assert layer.attribution and "European Environment Agency" in layer.attribution
 
 
 def test_no_entry_is_none() -> None:
@@ -40,3 +42,6 @@ def test_entries_are_frozen_and_json_ready() -> None:
     assert found["valid_range"] == [0, 100] and found["sentinels"]["255"] == "no data"
     classes = Layer(name="c", kind="categorical", year="2018", res=10, crs=3035, valid_range=None)
     assert classes.as_dict()["valid_range"] is None and classes.as_dict()["sentinels"] == {}
+    assert classes.as_dict()["label_field"] is None and classes.as_dict()["units"] is None
+    assert classes.as_dict()["attribution"] is None
+    assert found["label_field"] == "Class_name" and found["units"] == "percent"
