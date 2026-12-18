@@ -5,6 +5,7 @@ For each ImageServer of ``GioLandPublic`` this writes, under ``--out``
 
 - ``<name>.json``: the service description (``?f=json``), sorted keys;
 - ``<name>.rat.json``: its raster attribute table, when it has one;
+- ``services.json``: the folder listing used to define the recorded inventory;
 - ``catalog_draft.json``: one guessed entry per layer (kind, valid range,
   sentinels and their labels, label field, native pixel, year).
 
@@ -25,13 +26,14 @@ import asyncio
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from imageserver_export import EEA_FOLDER, EEA_URL, edition, eea, label_of, list_services
-from imageserver_export.service import parse_info
+from imageserver_export import EEA_FOLDER, EEA_URL, ImageServerError, edition, eea, label_of
+from imageserver_export.service import parse_attribute_table, parse_info, parse_services
 
 #: Labels that mark a value as "not a measurement".
 _SENTINEL = re.compile(r"no ?data|unclassif|outside|not mapped|nodata|masked", re.I)
@@ -71,24 +73,54 @@ def draft(name: str, description: dict[str, Any], rows: list[dict[str, Any]]) ->
     }
 
 
-async def record(out: Path) -> list[dict[str, Any]]:
-    out.mkdir(parents=True, exist_ok=True)
+async def _snapshot(out: Path, http: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Record a complete, validated service inventory in a staging directory."""
     entries = []
-    async with httpx.AsyncClient(follow_redirects=True, timeout=120) as http:
-        names = [n.rsplit("/", 1)[-1] for n in await list_services(f"{EEA_URL}/{EEA_FOLDER}", http)]
-        for name in sorted(names):
-            url = eea(name)
-            description = (await http.get(url, params={"f": "json"})).raise_for_status().json()
-            _dump(out / f"{name}.json", description)
-            rows: list[dict[str, Any]] = []
-            if description.get("hasRasterAttributeTable"):
-                rat = await http.get(f"{url}/rasterAttributeTable", params={"f": "json"})
-                table = rat.raise_for_status().json()
-                _dump(out / f"{name}.rat.json", table)
-                rows = [dict(f.get("attributes") or {}) for f in table.get("features", [])]
-            entries.append(draft(name, description, rows))
-            print(f"{name}: {entries[-1]['kind']}", file=sys.stderr)
+    response = await http.get(f"{EEA_URL}/{EEA_FOLDER}", params={"f": "json"})
+    raw = response.raise_for_status().content
+    names = [name.rsplit("/", 1)[-1] for name in parse_services(raw)]
+    if not names or len(names) != len(set(names)):
+        raise ImageServerError("empty or duplicate EEA ImageServer inventory")
+    _dump(out / "services.json", json.loads(raw))
+    for name in sorted(names):
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ImageServerError(f"unsafe service name: {name!r}")
+        url = eea(name)
+        response = await http.get(url, params={"f": "json"})
+        raw = response.raise_for_status().content
+        info = parse_info(raw)
+        description = json.loads(raw)
+        _dump(out / f"{name}.json", description)
+        rows: list[dict[str, Any]] = []
+        if info.has_attribute_table:
+            response = await http.get(f"{url}/rasterAttributeTable", params={"f": "json"})
+            raw = response.raise_for_status().content
+            rows = parse_attribute_table(raw)
+            if not rows or any("Value" not in row for row in rows):
+                raise ImageServerError(f"{name}: raster attribute table has no valid Value rows")
+            _dump(out / f"{name}.rat.json", json.loads(raw))
+        entries.append(draft(name, description, rows))
+        print(f"{name}: {entries[-1]['kind']}", file=sys.stderr)
     _dump(out / "catalog_draft.json", entries)
+    return entries
+
+
+async def record(out: Path) -> list[dict[str, Any]]:
+    """Publish a snapshot only if every advertised service was recorded.
+
+    An existing output is never changed. Use a fresh directory for each run,
+    then review the raw metadata and product documentation before committing.
+    """
+    out = out.resolve()
+    if out.exists():
+        raise FileExistsError(f"choose a new recording directory: {out}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        staged = Path(tmp) / "snapshot"
+        staged.mkdir()
+        async with httpx.AsyncClient(follow_redirects=True, timeout=120) as http:
+            entries = await _snapshot(staged, http)
+        staged.rename(out)
     return entries
 
 
