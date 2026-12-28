@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The weekly live contract no longer needs a model or the `ANTHROPIC_API_KEY`
+  secret: on a failure `.github/scripts/live-triage.sh` opens or updates the
+  one `live-contract` issue with the failed tests and the errors the server
+  answered with.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
