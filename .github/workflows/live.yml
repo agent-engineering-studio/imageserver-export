@@ -1,9 +1,8 @@
 # The contract with the EEA server, checked every week against the live
 # service (tests/live, marked `live`, excluded from the normal suite). On a
-# failure, Claude reads the pytest output and the diff of the recorded
-# `?f=json` descriptions, and opens or updates ONE issue with a diagnosis and
-# a proposed fix. It writes words: it never changes code or thresholds.
-# Needs the ANTHROPIC_API_KEY repository secret for the triage job.
+# failure, .github/scripts/live-triage.sh opens or updates ONE issue with the
+# failed tests, the errors the server answered with and the diff of the
+# recorded `?f=json` descriptions. No model and no API key.
 #
 # When the server answers again, the issues waiting for it hear so once
 # (label `waits-for-eea`, .github/scripts/eea-back.sh): from the weekly run
@@ -109,40 +108,13 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: live
           path: live
-      - uses: anthropics/claude-code-action@v1
-        with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          claude_args: >-
-            --allowedTools "Read,Glob,Grep,Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh label create:*)"
-          prompt: |
-            The weekly live contract test of this library against the EEA
-            ImageServer failed (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
-
-            Read live/live.log (the pytest output) and live/live-record.diff
-            (the diff between the committed `?f=json` recordings and today's),
-            then the code they point to under src/ and tests/live/.
-
-            Write a diagnosis: which check failed, what changed on the server
-            (a renamed layer, a new error format, a different maxImageHeight,
-            a changed attribute table, an outage page instead of JSON...),
-            whether it is the server being down or a lasting change, and a
-            proposed fix (code or README), with file and line.
-
-            Then keep exactly ONE issue for it: run
-            `gh issue list --label live-contract --state open`. If one is open,
-            add your diagnosis as a comment on it. Otherwise create the label
-            if missing (`gh label create live-contract --color D93F0B
-            --description "The weekly live test against the EEA server"`, ignore
-            an "already exists" error) and open one issue titled
-            "Live contract test failing against the EEA server" with that label.
-
-            You write words only: never edit files, never push, never change a
-            test threshold. The server is known not to be perfectly
-            deterministic (#5): a 2-pixel difference is not a contract change.
+      - run: .github/scripts/live-triage.sh live
