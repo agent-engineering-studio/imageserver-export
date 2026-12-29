@@ -43,6 +43,9 @@ class Layer:
     crs: int
     valid_range: tuple[float, float] | None
     sentinels: Mapping[int, str] = field(default_factory=lambda: MappingProxyType({}))
+    label_field: str | None = None
+    units: str | None = None
+    attribution: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         """The entry as plain JSON-ready data (sentinel keys as strings)."""
@@ -54,6 +57,9 @@ class Layer:
             "crs": self.crs,
             "valid_range": list(self.valid_range) if self.valid_range else None,
             "sentinels": {str(k): v for k, v in self.sentinels.items()},
+            "label_field": self.label_field,
+            "units": self.units,
+            "attribution": self.attribution,
         }
 
 
@@ -66,6 +72,13 @@ def _percentage(name: str, year: str) -> Layer:
         crs=3035,
         valid_range=(0, 100),
         sentinels=MappingProxyType({254: "unclassifiable", 255: "no data"}),
+        # Verified for the existing IMD service (the README records its RAT).
+        label_field="Class_name",
+        units="percent",
+        attribution=(
+            "© European Union, Copernicus Land Monitoring Service, "
+            "European Environment Agency (EEA)"
+        ),
     )
 
 
